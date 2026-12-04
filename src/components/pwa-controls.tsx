@@ -72,9 +72,8 @@ export function PWAInstallButton() {
                 </>
               )}
               <p className="note">
-                Consejo: las pistas marcadas como <strong>2º plano</strong> (Audius o archivos de tu móvil) siguen
-                sonando al salir del navegador y muestran el panel de avanzar, retroceder y pausar en la pantalla de
-                bloqueo.
+                Las pistas de <strong>SoundCloud · 2º plano</strong> reproducen audio nativo en tu móvil: siguen sonando
+                al salir del navegador o bloquear la pantalla y muestran controles para pausar, avanzar y retroceder.
               </p>
             </div>
             <button type="button" className="solid-btn guide-close" onClick={() => setShowGuide(false)}>
@@ -94,7 +93,7 @@ export function OfflineIndicator() {
   return (
     <div className="offline-pill glass" role="status" aria-live="polite">
       <WifiOff />
-      <span>Sin conexión — Tus canciones locales siguen disponibles</span>
+      <span>Sin conexión a internet</span>
     </div>
   );
 }

@@ -11,9 +11,19 @@ export function formatTime(seconds: number): string {
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
+export function extractSoundCloudId(track: Track | null | undefined): number | null {
+  if (!track) return null;
+  if (typeof track.scId === "number" && track.scId > 0) return track.scId;
+  if (track.id.startsWith("sc:")) {
+    const parsed = Number(track.id.slice(3));
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
 export function isNativeAudioTrack(track: Track | null | undefined): boolean {
   if (!track) return false;
-  return track.engine === "stream" || track.engine === "local" || Boolean(track.streamUrl);
+  return track.engine === "soundcloud" || track.engine === "yt-native" || extractSoundCloudId(track) !== null;
 }
 
 export function clampSeekPosition(seconds: number, duration: number): number {
@@ -85,4 +95,12 @@ export function buildMediaPositionState(
     playbackRate: 1,
     position,
   };
+}
+
+export function toAbsoluteArtworkUrl(src: string, origin = "https://bymonta.app"): string {
+  try {
+    return new URL(src, origin).href;
+  } catch {
+    return src;
+  }
 }

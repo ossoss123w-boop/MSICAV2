@@ -1,32 +1,31 @@
 import { useEffect } from "react";
-import { House, Library, ListMusic, Search } from "lucide-react";
+import { Compass, House, Library, Search, Settings } from "lucide-react";
+import { updateAudioEqSettings } from "@/lib/audio-eq";
 import { ensureNativeAudio, setNativeAudioVolume } from "@/lib/native-audio";
 import { installMediaSession, next, prev, togglePlay } from "@/lib/playback";
 import { usePlayer } from "@/lib/player";
 import { usePrefs } from "@/lib/prefs";
 import { applyVolume, preloadApi } from "@/lib/youtube";
 import { Backdrop } from "@/components/aura/backdrop";
-import { DjView } from "@/components/aura/dj-view";
+import { CollectionView, ExploreView, MoodView } from "@/components/aura/explore-view";
 import { HomeView } from "@/components/aura/home-view";
-import {
-  AlbumsView,
-  HistoryView,
-  LibraryView,
-  LikesView,
-  PlaylistDetail,
-  PlaylistsView,
-} from "@/components/aura/library-view";
+import { IntroSplash } from "@/components/aura/intro-splash";
+import { JamView } from "@/components/aura/jam-view";
+import { HistoryView, LibraryView, LikesView, PlaylistDetail, PlaylistsView } from "@/components/aura/library-view";
+import { NowPlaying } from "@/components/aura/now-playing";
 import { PlayerBar } from "@/components/aura/player-bar";
 import { SearchView } from "@/components/aura/search-view";
+import { SettingsView } from "@/components/aura/settings-view";
 import { Sidebar } from "@/components/aura/sidebar";
 import { TopBar } from "@/components/aura/topbar";
 import { OfflineIndicator } from "@/components/pwa-controls";
 
 const TABS = [
   { id: "home" as const, label: "Inicio", icon: House },
+  { id: "explore" as const, label: "Explorar", icon: Compass },
   { id: "search" as const, label: "Buscar", icon: Search },
-  { id: "playlists" as const, label: "Playlists", icon: ListMusic },
   { id: "library" as const, label: "Biblioteca", icon: Library },
+  { id: "settings" as const, label: "Ajustes", icon: Settings },
 ];
 
 export function Shell() {
@@ -34,13 +33,15 @@ export function Shell() {
   const setView = usePlayer((state) => state.setView);
   const drawer = usePlayer((state) => state.drawer);
   const setDrawer = usePlayer((state) => state.setDrawer);
+  const sidebarCollapsed = usePrefs((state) => state.sidebarCollapsed);
 
   useEffect(() => {
     const apply = () => {
-      const { volume, muted, motion, compact, blur } = usePrefs.getState();
+      const { volume, muted, motion, compact, blur, eqEnabled, eqGains, eqPreventClipping } = usePrefs.getState();
       const effective = muted ? 0 : volume;
       setNativeAudioVolume(effective);
       applyVolume(effective);
+      updateAudioEqSettings(eqEnabled, eqGains, eqPreventClipping);
       const root = document.documentElement;
       root.dataset.motion = motion ? "on" : "off";
       root.dataset.compact = compact ? "on" : "off";
@@ -78,35 +79,50 @@ export function Shell() {
     };
   }, []);
 
+  const shellClass = [
+    "app-shell",
+    drawer ? "is-drawer" : "",
+    sidebarCollapsed ? "is-collapsed" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <>
+      <IntroSplash />
       <a className="skip" href="#contenido">
         Saltar al contenido
       </a>
       <Backdrop />
       <OfflineIndicator />
-      <div className={drawer ? "app-shell is-drawer" : "app-shell"}>
+      <div className={shellClass}>
         <button type="button" className="drawer-scrim" aria-label="Cerrar menú" onClick={() => setDrawer(false)} />
         <Sidebar />
         <main className="main-panel" id="contenido">
           <TopBar />
           <div className="main-scroll">
             {view === "home" ? <HomeView /> : null}
+            {view === "explore" ? <ExploreView /> : null}
+            {view === "mood" ? <MoodView /> : null}
+            {view === "collection" ? <CollectionView /> : null}
             {view === "search" ? <SearchView /> : null}
             {view === "history" ? <HistoryView /> : null}
             {view === "library" ? <LibraryView /> : null}
             {view === "likes" ? <LikesView /> : null}
-            {view === "albums" ? <AlbumsView /> : null}
             {view === "playlists" ? <PlaylistsView /> : null}
             {view === "playlist" ? <PlaylistDetail /> : null}
-            {view === "dj" ? <DjView /> : null}
+            {view === "jam" ? <JamView /> : null}
+            {view === "settings" ? <SettingsView /> : null}
           </div>
         </main>
+        <NowPlaying />
         <PlayerBar />
-        <nav className="tab-bar glass" aria-label="Navegación">
+        <nav className="tab-bar glass" aria-label="Navegación móvil">
           {TABS.map((tab) => {
             const Icon = tab.icon;
-            const active = view === tab.id || (tab.id === "playlists" && view === "playlist");
+            const active =
+              view === tab.id ||
+              (tab.id === "library" && (view === "likes" || view === "history" || view === "playlists" || view === "playlist" || view === "jam"));
             return (
               <button
                 key={tab.id}

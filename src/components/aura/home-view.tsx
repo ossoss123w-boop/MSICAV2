@@ -1,175 +1,139 @@
 import { useEffect, useState } from "react";
-import { AudioLines, Play, Upload } from "lucide-react";
-import { fetchAudiusTrending } from "@/lib/api";
-import { PLAYLISTS, tracksFrom } from "@/lib/catalog";
-import { saveLocalAudioFiles } from "@/lib/local-library";
-import { artwork } from "@/lib/media";
-import { playTrack, startDj } from "@/lib/playback";
+import { fetchHomeSections, fetchYtmHome } from "@/lib/api";
+import { TRACKS } from "@/lib/catalog";
 import { usePrefs } from "@/lib/prefs";
-import type { Track } from "@/lib/types";
-import { TrackCard } from "@/components/aura/track-card";
-
-function Rail({ title, tracks, hint }: { title: string; tracks: Track[]; hint?: string }) {
-  if (!tracks.length) return null;
-  return (
-    <section className="section">
-      <div className="section-head">
-        <div>
-          <h2>{title}</h2>
-          {hint ? <p className="note">{hint}</p> : null}
-        </div>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={`Reproducir ${title}`}
-          onClick={() => {
-            const first = tracks[0];
-            if (first) void playTrack(first, tracks);
-          }}
-        >
-          <Play />
-        </button>
-      </div>
-      <div className="rail">
-        {tracks.map((track) => (
-          <TrackCard key={track.id} track={track} queue={tracks} />
-        ))}
-      </div>
-    </section>
-  );
-}
+import type { Track, YtmChip, YtmShelf } from "@/lib/types";
+import { CollectionCard, TrackCard } from "@/components/aura/track-card";
 
 export function HomeView() {
-  const recents = usePrefs((state) => state.recents);
-  const liked = usePrefs((state) => state.liked);
-  const localTrackIds = usePrefs((state) => state.localTrackIds);
-  const known = usePrefs((state) => state.known);
-  const addLocalTracks = usePrefs((state) => state.addLocalTracks);
   const remember = usePrefs((state) => state.remember);
-
-  const [bgTracks, setBgTracks] = useState<Track[]>([]);
-  const [uploadNote, setUploadNote] = useState<string | null>(null);
+  const [chips, setChips] = useState<YtmChip[]>([]);
+  const [activeParams, setActiveParams] = useState<string | null>(null);
+  const [shelves, setShelves] = useState<YtmShelf[]>([]);
+  const [scTracks, setScTracks] = useState<Track[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchAudiusTrending(controller.signal)
-      .then((tracks) => {
-        if (controller.signal.aborted || !tracks.length) return;
-        setBgTracks(tracks);
-        remember(tracks);
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [remember]);
+    setLoading(true);
 
-  const recentTracks = tracksFrom(recents, known);
-  const likedTracks = tracksFrom(liked, known);
-  const localTracks = tracksFrom(localTrackIds, known);
+    void Promise.all([
+      fetchYtmHome(activeParams, controller.signal),
+      activeParams ? Promise.resolve([]) : fetchHomeSections(controller.signal),
+    ])
+      .then(([ytm, scHome]) => {
+        if (controller.signal.aborted) return;
+        if (ytm.chips.length > 0 || !activeParams) setChips(ytm.chips);
+        setShelves(ytm.shelves);
+
+        const allTracks: Track[] = [];
+        for (const shelf of ytm.shelves) {
+          allTracks.push(...shelf.tracks);
+        }
+
+        if (!activeParams && !ytm.shelves.some((s) => s.id.startsWith("sc-"))) {
+          const scList = scHome.length ? scHome.flatMap((sec) => sec.tracks) : TRACKS.slice(0, 12);
+          setScTracks(scList.slice(0, 12));
+          allTracks.push(...scList);
+        } else {
+          setScTracks([]);
+        }
+
+        if (allTracks.length) remember(allTracks);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && !activeParams) {
+          const fallbackTracks = TRACKS.slice(0, 12);
+          setScTracks(fallbackTracks);
+          remember(fallbackTracks);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [activeParams, remember]);
 
   return (
     <div>
-      <button type="button" className="dj-banner panel" onClick={() => void startDj(bgTracks)}>
-        <span className="dj-mark" aria-hidden="true">
-          <AudioLines />
-        </span>
-        <span>
-          <p className="kicker">DJ</p>
-          <strong>Lo que has estado escuchando</strong>
-          <p>Una cola continua a partir de tu historial.</p>
-        </span>
-        <span className="play-btn" aria-hidden="true">
-          <Play />
-        </span>
-      </button>
-
-      <section className="section">
-        <div className="section-head">
-          <div>
-            <h2>Audio en 2º plano (Móvil)</h2>
-            <p className="note">Sigue sonando al salir del navegador o bloquear la pantalla, con panel de control.</p>
-          </div>
-          <label className="ghost-btn glass upload-pill">
-            <Upload />
-            <span className="full-label">Subir audio</span>
-            <span className="short-label">Subir</span>
-            <input
-              className="sr-file"
-              type="file"
-              accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac"
-              multiple
-              onChange={(event) => {
-                const files = event.target.files;
-                if (!files || !files.length) return;
-                void saveLocalAudioFiles(files)
-                  .then((saved) => {
-                    event.target.value = "";
-                    if (!saved.length) {
-                      setUploadNote("No se encontraron archivos de audio válidos.");
-                      return;
-                    }
-                    addLocalTracks(saved);
-                    setUploadNote(`${saved.length} pista(s) guardada(s) en tu móvil.`);
-                    const first = saved[0];
-                    if (first) void playTrack(first, saved);
-                  })
-                  .catch(() => setUploadNote("No se pudieron guardar los archivos de audio."));
-              }}
-            />
-          </label>
-        </div>
-        {uploadNote ? <p className="note">{uploadNote}</p> : null}
-        {localTracks.length > 0 ? (
-          <div className="rail">
-            {localTracks.map((track) => (
-              <TrackCard key={track.id} track={track} queue={localTracks} />
-            ))}
-          </div>
-        ) : null}
-        {bgTracks.length > 0 ? (
-          <div className="rail">
-            {bgTracks.map((track) => (
-              <TrackCard key={track.id} track={track} queue={bgTracks} />
-            ))}
-          </div>
-        ) : null}
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <div>
-            <h2>Para empezar</h2>
-            <p className="note">Elige un ambiente. No se guarda como playlist.</p>
-          </div>
-        </div>
-        <div className="rail">
-          {PLAYLISTS.map((playlist) => {
-            const tracks = tracksFrom(playlist.trackIds);
-            const cover = tracks[0];
+      {chips.length > 0 ? (
+        <div className="chips-row" role="tablist" aria-label="Categorías de inicio">
+          <button
+            type="button"
+            className={activeParams === null ? "chip-pill is-selected" : "chip-pill"}
+            onClick={() => setActiveParams(null)}
+          >
+            Todo
+          </button>
+          {chips.map((chip) => {
+            const selected = activeParams === chip.params && chip.params !== null;
             return (
               <button
-                key={playlist.id}
+                key={chip.title}
                 type="button"
-                className="genre-card"
-                onClick={() => {
-                  const first = tracks[0];
-                  if (first) void playTrack(first, tracks);
-                }}
+                className={selected ? "chip-pill is-selected" : "chip-pill"}
+                onClick={() => setActiveParams(chip.params ?? null)}
               >
-                {cover ? <img src={artwork(cover)} alt="" /> : null}
-                <span>
-                  {(() => {
-                    const label = playlist.name.replace(/^Aura\s+/i, "");
-                    return label.charAt(0).toUpperCase() + label.slice(1);
-                  })()}
-                </span>
+                {chip.title}
               </button>
             );
           })}
         </div>
-      </section>
+      ) : null}
 
-      <Rail title="Recientes" hint="Según lo que acabas de poner." tracks={recentTracks} />
-      <Rail title="Me gusta" tracks={likedTracks} />
+      {loading && shelves.length === 0 ? (
+        <p className="note">Cargando recomendaciones de YouTube Music y SoundCloud…</p>
+      ) : null}
+
+      {shelves.map((shelf) => {
+        if (shelf.kind === "quickPicks" && shelf.tracks.length > 0) {
+          return (
+            <section className="shelf-block" key={shelf.id}>
+              <div className="shelf-head">
+                <h3>{shelf.title}</h3>
+                {shelf.subtitle ? <span className="shelf-sub">{shelf.subtitle}</span> : null}
+              </div>
+              <div className="quick-picks-grid">
+                {shelf.tracks.slice(0, 16).map((track) => (
+                  <TrackCard key={track.id} track={track} queue={shelf.tracks} variant="row" />
+                ))}
+              </div>
+            </section>
+          );
+        }
+
+        return (
+          <section className="shelf-block" key={shelf.id}>
+            <div className="shelf-head">
+              <h3>{shelf.title}</h3>
+              {shelf.subtitle ? <span className="shelf-sub">{shelf.subtitle}</span> : null}
+            </div>
+            <div className="carousel-row">
+              {shelf.tracks.map((track) => (
+                <TrackCard key={track.id} track={track} queue={shelf.tracks} variant="card" />
+              ))}
+              {shelf.cards.map((item) => (
+                <CollectionCard key={`${item.kind}-${item.id}`} item={item} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+
+      {scTracks.length > 0 ? (
+        <section className="shelf-block">
+          <div className="shelf-head">
+            <h3>SoundCloud · 2º plano sin cortes</h3>
+            <span className="shelf-sub">Reproducción nativa directa para móvil y pantalla apagada</span>
+          </div>
+          <div className="carousel-row">
+            {scTracks.map((track) => (
+              <TrackCard key={track.id} track={track} queue={scTracks} variant="card" />
+            ))}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

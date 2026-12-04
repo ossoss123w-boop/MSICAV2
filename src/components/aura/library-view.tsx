@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, AudioLines, Disc3, Heart, History, ListMusic, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Copy, Heart, History, ListMusic, Radio, Trash2 } from "lucide-react";
 import { searchTracksApi } from "@/lib/api";
 import { searchCatalog, tracksFrom } from "@/lib/catalog";
-import { deleteLocalAudioBlob, saveLocalAudioFiles } from "@/lib/local-library";
-import { artwork, formatTime } from "@/lib/media";
+import { artwork, formatTime, handleArtworkError } from "@/lib/media";
 import { playTrack } from "@/lib/playback";
 import { isNativeAudioTrack } from "@/lib/playback-logic";
 import { usePlayer } from "@/lib/player";
@@ -22,16 +21,16 @@ function TrackRows({
   return (
     <ul className="track-list">
       {tracks.map((track) => {
-        const nativeBg = isNativeAudioTrack(track);
+        const isSc = track.id.startsWith("sc:");
         return (
           <li key={track.id}>
             <div className="track-line glass">
               <button type="button" className="result-row bare" onClick={() => void playTrack(track, tracks)}>
-                <img src={artwork(track)} alt="" />
+                <img src={artwork(track)} alt="" onError={handleArtworkError(track)} />
                 <span>
                   <span className="result-title clamp-2">{track.title}</span>
                   <span className="result-artist">
-                    {track.artist} · {nativeBg ? "2º plano" : "YouTube"}
+                    {track.artist} · {isSc ? "SoundCloud · 2º plano" : isNativeAudioTrack(track) ? "Audio directo" : "YouTube Music"}
                   </span>
                 </span>
                 <span className="result-artist">{formatTime(track.duration)}</span>
@@ -57,7 +56,7 @@ export function HistoryView() {
   return (
     <div>
       <h2>Historial</h2>
-      <p className="note">Lo último que pusiste en este navegador.</p>
+      <p className="note">Lo último que sonó en este dispositivo.</p>
       <TrackRows tracks={tracks} />
     </div>
   );
@@ -74,7 +73,7 @@ export function LikesView() {
       <div className="library-head">
         <div>
           <h2>Me gusta</h2>
-          <p>{tracks.length} canciones</p>
+          <p className="note">{tracks.length} canciones</p>
         </div>
         {tracks[0] ? (
           <button type="button" className="solid-btn" onClick={() => void playTrack(tracks[0] as Track, tracks)}>
@@ -83,18 +82,6 @@ export function LikesView() {
         ) : null}
       </div>
       <TrackRows tracks={tracks} onRemove={(track) => toggleLike(track)} />
-    </div>
-  );
-}
-
-export function AlbumsView() {
-  return (
-    <div className="empty-block">
-      <span className="tile-mark" aria-hidden="true">
-        <Disc3 />
-      </span>
-      <h2>Álbumes</h2>
-      <p className="note">Aún no hay álbumes guardados. Las listas que importes desde Spotify aparecen en Playlists.</p>
     </div>
   );
 }
@@ -110,11 +97,11 @@ export function PlaylistsView() {
       <div className="library-head">
         <div>
           <h2>Playlists</h2>
-          <p>Las que crees tú.</p>
+          <p className="note">Crea listas o clona playlists enteras desde Spotify, YouTube Music, SoundCloud, Deezer o Apple Music.</p>
         </div>
-        <NewPlaylistButton className="plus-btn solid-plus" />
+        <NewPlaylistButton className="solid-btn" label="Nueva / Clonar" />
       </div>
-      {playlists.length === 0 ? <p className="note">Pulsa + para crear una o importar un enlace de Spotify.</p> : null}
+      {playlists.length === 0 ? <p className="note">Pulsa "Nueva / Clonar" para empezar.</p> : null}
       <div className="tile-grid">
         {playlists.map((playlist) => {
           const coverId = playlist.trackIds[0];
@@ -130,7 +117,7 @@ export function PlaylistsView() {
               }}
             >
               {cover ? (
-                <img className="tile-cover" src={artwork(cover)} alt="" />
+                <img className="tile-cover" src={artwork(cover)} alt="" onError={handleArtworkError(cover)} />
               ) : (
                 <span className="tile-mark">{playlist.name.slice(0, 1)}</span>
               )}
@@ -151,6 +138,7 @@ export function PlaylistDetail() {
   const setView = usePlayer((state) => state.setView);
   const playlists = usePrefs((state) => state.userPlaylists);
   const known = usePrefs((state) => state.known);
+  const duplicatePlaylist = usePrefs((state) => state.duplicatePlaylist);
   const deletePlaylist = usePrefs((state) => state.deletePlaylist);
   const removeTrack = usePrefs((state) => state.removeTrack);
   const addTrack = usePrefs((state) => state.addTrack);
@@ -170,7 +158,7 @@ export function PlaylistDetail() {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setStatus("loading");
-      searchTracksApi(q, controller.signal)
+      searchTracksApi(q, "all", controller.signal)
         .then((response) => {
           if (controller.signal.aborted) return;
           setResults(response.results);
@@ -209,7 +197,7 @@ export function PlaylistDetail() {
       <div className="library-head">
         <div>
           <h2>{owned.name}</h2>
-          <p>{tracks.length} canciones</p>
+          <p className="note">{tracks.length} canciones</p>
         </div>
         <div className="row-actions">
           {tracks[0] ? (
@@ -217,6 +205,18 @@ export function PlaylistDetail() {
               Reproducir
             </button>
           ) : null}
+          <button
+            type="button"
+            className="text-btn"
+            aria-label="Duplicar playlist"
+            onClick={() => {
+              const copyId = duplicatePlaylist(owned.id);
+              if (copyId) usePlayer.getState().setLibraryFocus(copyId);
+            }}
+          >
+            <Copy size={14} />
+            Duplicar
+          </button>
           <button
             type="button"
             className="danger"
@@ -230,10 +230,10 @@ export function PlaylistDetail() {
           </button>
         </div>
       </div>
-      <label className="search-field glass add-search">
+      <label className="search-field glass">
         <input
           value={query}
-          placeholder="Añadir canciones"
+          placeholder="Añadir canciones de SoundCloud o YouTube Music"
           aria-label="Buscar canciones para añadir"
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -243,14 +243,17 @@ export function PlaylistDetail() {
         <ul className="result-list">
           {results.map((track) => {
             const saved = owned.trackIds.includes(track.id);
+            const isSc = isNativeAudioTrack(track);
             return (
               <li key={track.id}>
                 <div className="track-line glass">
                   <button type="button" className="result-row bare" onClick={() => void playTrack(track, results)}>
-                    <img src={artwork(track)} alt="" />
+                    <img src={artwork(track)} alt="" onError={handleArtworkError(track)} />
                     <span>
                       <span className="result-title clamp-2">{track.title}</span>
-                      <span className="result-artist">{track.artist}</span>
+                      <span className="result-artist">
+                        {track.artist} · {isSc ? "SoundCloud · 2º plano" : "YouTube Music"}
+                      </span>
                     </span>
                   </button>
                   <button
@@ -276,57 +279,30 @@ export function LibraryView() {
   const liked = usePrefs((state) => state.liked.length);
   const recents = usePrefs((state) => state.recents.length);
   const playlists = usePrefs((state) => state.userPlaylists.length);
-  const localTrackIds = usePrefs((state) => state.localTrackIds);
-  const known = usePrefs((state) => state.known);
-  const addLocalTracks = usePrefs((state) => state.addLocalTracks);
-  const removeLocalTrack = usePrefs((state) => state.removeLocalTrack);
+  const jam = usePlayer((state) => state.jam);
   const setView = usePlayer((state) => state.setView);
-  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
-
-  const localTracks = tracksFrom(localTrackIds, known);
 
   const cards = [
     { id: "likes" as const, label: "Me gusta", detail: `${liked} canciones`, icon: Heart },
     { id: "history" as const, label: "Historial", detail: `${recents} recientes`, icon: History },
     { id: "playlists" as const, label: "Playlists", detail: `${playlists} listas`, icon: ListMusic },
-    { id: "dj" as const, label: "DJ", detail: "Cola continua", icon: AudioLines },
+    {
+      id: "jam" as const,
+      label: "Jams en grupo",
+      detail: jam ? `Sala ${jam.room.code}` : "Escucha sincronizada",
+      icon: Radio,
+    },
   ];
 
   return (
     <div>
       <div className="library-head">
         <div>
-          <h2>Biblioteca</h2>
-          <p className="note">Todo lo que guardas se queda en este dispositivo.</p>
+          <h2>Mi Biblioteca</h2>
+          <p className="note">Tus playlists, me gusta e historial se guardan en este dispositivo.</p>
         </div>
-        <label className="solid-btn file-btn-inline">
-          <Upload />
-          <span>Subir MP3 / Audio</span>
-          <input
-            className="sr-file"
-            type="file"
-            accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac"
-            multiple
-            onChange={(event) => {
-              const files = event.target.files;
-              if (!files || !files.length) return;
-              void saveLocalAudioFiles(files)
-                .then((saved) => {
-                  event.target.value = "";
-                  if (!saved.length) {
-                    setUploadStatus("No se encontraron archivos de audio compatibles.");
-                    return;
-                  }
-                  addLocalTracks(saved);
-                  setUploadStatus(`${saved.length} pista(s) guardada(s) para escuchar offline y en 2º plano.`);
-                })
-                .catch(() => setUploadStatus("Error al guardar el archivo de audio."));
-            }}
-          />
-        </label>
+        <NewPlaylistButton className="solid-btn" label="Nueva / Clonar" />
       </div>
-      {uploadStatus ? <p className="note">{uploadStatus}</p> : null}
-
       <div className="tile-grid">
         {cards.map((card) => (
           <button key={card.id} type="button" className="tile glass" onClick={() => setView(card.id)}>
@@ -340,27 +316,6 @@ export function LibraryView() {
           </button>
         ))}
       </div>
-
-      <section className="section">
-        <div className="section-head">
-          <div>
-            <h2>Tus archivos (Offline · 2º plano)</h2>
-            <p className="note">Sube canciones de tu móvil para escucharlas sin conexión y con pantalla bloqueada.</p>
-          </div>
-          {localTracks[0] ? (
-            <button type="button" className="solid-btn" onClick={() => void playTrack(localTracks[0] as Track, localTracks)}>
-              Reproducir
-            </button>
-          ) : null}
-        </div>
-        <TrackRows
-          tracks={localTracks}
-          onRemove={(track) => {
-            void deleteLocalAudioBlob(track.id);
-            removeLocalTrack(track.id);
-          }}
-        />
-      </section>
     </div>
   );
 }

@@ -1,4 +1,5 @@
-import { formatTime } from "./playback-logic";
+import type { SyntheticEvent } from "react";
+import { formatTime, toAbsoluteArtworkUrl } from "./playback-logic";
 import type { Track } from "./types";
 
 export { formatTime };
@@ -9,32 +10,46 @@ export function artwork(
 ): string {
   if (typeof idOrTrack !== "string") {
     if (idOrTrack.artworkUrl) return idOrTrack.artworkUrl;
-    if (idOrTrack.engine === "local" || idOrTrack.id.startsWith("local:")) {
-      return "/pwa-512x512.png";
-    }
-    if (idOrTrack.id.startsWith("audius:")) {
+    if (idOrTrack.id.startsWith("sc:")) {
       return "/pwa-512x512.png";
     }
     return `https://i.ytimg.com/vi/${encodeURIComponent(idOrTrack.id)}/${quality}.jpg`;
   }
-  if (idOrTrack.startsWith("local:") || idOrTrack.startsWith("audius:")) {
+  if (idOrTrack.startsWith("sc:")) {
     return "/pwa-512x512.png";
   }
   return `https://i.ytimg.com/vi/${encodeURIComponent(idOrTrack)}/${quality}.jpg`;
 }
 
+export function handleArtworkError(trackOrId: Track | string | null | undefined) {
+  return (e: SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (img.dataset.fallbackApplied === "2") return;
+    const id = typeof trackOrId === "string" ? trackOrId : trackOrId?.id ?? "";
+    if (!img.dataset.fallbackApplied && /^[a-zA-Z0-9_-]{11}$/.test(id)) {
+      img.dataset.fallbackApplied = "1";
+      img.src = `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+      return;
+    }
+    img.dataset.fallbackApplied = "2";
+    img.src = "/pwa-512x512.png";
+  };
+}
+
 export function sessionArtwork(track: Track): MediaImage[] {
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://bymonta.app";
   if (track.artworkUrl) {
+    const abs = toAbsoluteArtworkUrl(track.artworkUrl, origin);
     return [
-      { src: track.artworkUrl, sizes: "150x150", type: "image/jpeg" },
-      { src: track.artworkUrl, sizes: "480x480", type: "image/jpeg" },
-      { src: track.artworkUrl, sizes: "512x512", type: "image/jpeg" },
+      { src: abs, sizes: "192x192", type: "image/jpeg" },
+      { src: abs, sizes: "500x500", type: "image/jpeg" },
+      { src: abs, sizes: "512x512", type: "image/jpeg" },
     ];
   }
-  if (track.engine === "local" || track.id.startsWith("local:") || track.id.startsWith("audius:")) {
+  if (track.id.startsWith("sc:")) {
     return [
-      { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png" },
-      { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png" },
+      { src: toAbsoluteArtworkUrl("/pwa-192x192.png", origin), sizes: "192x192", type: "image/png" },
+      { src: toAbsoluteArtworkUrl("/pwa-512x512.png", origin), sizes: "512x512", type: "image/png" },
     ];
   }
   return [

@@ -5,18 +5,21 @@ import {
   clampSeekPosition,
   computeNextIndex,
   computePrevAction,
+  extractSoundCloudId,
   formatTime,
   isNativeAudioTrack,
   shuffleQueuePreservingCurrent,
+  toAbsoluteArtworkUrl,
 } from "./playback-logic.ts";
 import type { Track } from "./types.ts";
 
-const track = (id: string, engine: Track["engine"] = "stream"): Track => ({
-  id,
-  title: `Song ${id}`,
+const scTrack = (id: number): Track => ({
+  id: `sc:${id}`,
+  scId: id,
+  title: `Track ${id}`,
   artist: "Artist",
   duration: 180,
-  engine,
+  engine: "soundcloud",
 });
 
 test("formatTime handles seconds, minutes, hours, and invalid inputs", () => {
@@ -27,11 +30,13 @@ test("formatTime handles seconds, minutes, hours, and invalid inputs", () => {
   assert.equal(formatTime(Number.NaN), "0:00");
 });
 
-test("isNativeAudioTrack identifies background-capable audio tracks", () => {
-  assert.equal(isNativeAudioTrack(track("1", "stream")), true);
-  assert.equal(isNativeAudioTrack(track("2", "local")), true);
-  assert.equal(isNativeAudioTrack({ id: "3", title: "X", artist: "Y", duration: 100, streamUrl: "https://a/b.mp3" }), true);
-  assert.equal(isNativeAudioTrack(track("4", "youtube")), false);
+test("extractSoundCloudId and isNativeAudioTrack detect SoundCloud background tracks", () => {
+  assert.equal(extractSoundCloudId(scTrack(155876731)), 155876731);
+  assert.equal(extractSoundCloudId({ id: "sc:999", title: "X", artist: "Y", duration: 100 }), 999);
+  assert.equal(extractSoundCloudId({ id: "4NRXx6U8ABQ", title: "X", artist: "Y", duration: 100, engine: "youtube" }), null);
+
+  assert.equal(isNativeAudioTrack(scTrack(155876731)), true);
+  assert.equal(isNativeAudioTrack({ id: "4NRXx6U8ABQ", title: "X", artist: "Y", duration: 100, engine: "youtube" }), false);
   assert.equal(isNativeAudioTrack(null), false);
 });
 
@@ -57,10 +62,10 @@ test("computePrevAction restarts after 3s and wraps to last track at index 0", (
 });
 
 test("shuffleQueuePreservingCurrent keeps active track at index 0", () => {
-  const q = [track("a"), track("b"), track("c"), track("d")];
+  const q = [scTrack(1), scTrack(2), scTrack(3), scTrack(4)];
   const shuffled = shuffleQueuePreservingCurrent(q, 2, () => 0.25);
   assert.equal(shuffled.index, 0);
-  assert.equal(shuffled.queue[0]?.id, "c");
+  assert.equal(shuffled.queue[0]?.id, "sc:3");
   assert.equal(shuffled.queue.length, 4);
 });
 
@@ -76,4 +81,12 @@ test("buildMediaPositionState clamps position safely below duration", () => {
     playbackRate: 1,
     position: 0,
   });
+});
+
+test("toAbsoluteArtworkUrl resolves relative PWA paths to absolute URLs", () => {
+  assert.equal(toAbsoluteArtworkUrl("/pwa-512x512.png", "https://example.com"), "https://example.com/pwa-512x512.png");
+  assert.equal(
+    toAbsoluteArtworkUrl("https://i1.sndcdn.com/artworks-abc-t500x500.jpg", "https://example.com"),
+    "https://i1.sndcdn.com/artworks-abc-t500x500.jpg",
+  );
 });
